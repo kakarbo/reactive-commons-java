@@ -15,6 +15,7 @@ import org.reactivecommons.async.commons.reply.ReactiveReplyRouter;
 import org.reactivecommons.async.rabbit.RabbitMessage;
 import org.reactivecommons.async.rabbit.communications.ReactiveMessageListener;
 import org.reactivecommons.async.rabbit.communications.TopologyCreator;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.rabbitmq.BindingSpecification;
@@ -30,8 +31,10 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.reactivecommons.async.commons.Headers.COMPLETION_ONLY_SIGNAL;
@@ -75,13 +78,13 @@ class ApplicationReplyListenerTest {
                 reactiveMessageListener,
                 REPLY_QUEUE, "globalReply", true);
 
-        when(topologyCreator.declare(queueCaptor.capture()))
+        lenient().when(topologyCreator.declare(queueCaptor.capture()))
                 .thenReturn(Mono.just(new AMQImpl.Queue.DeclareOk(REPLY_QUEUE, 0, 0)));
 
-        when(topologyCreator.declare(exchangeCaptor.capture()))
+        lenient().when(topologyCreator.declare(exchangeCaptor.capture()))
                 .thenReturn(Mono.empty());
 
-        when(topologyCreator.bind(bindingCaptor.capture()))
+        lenient().when(topologyCreator.bind(bindingCaptor.capture()))
                 .thenReturn(Mono.empty());
     }
 
@@ -163,6 +166,42 @@ class ApplicationReplyListenerTest {
 
         Envelope envelope = new Envelope(1234L, true, EXCHANGE, ROUTE_KEY);
         return new Delivery(envelope, properties, null);
+    }
+
+    @Test
+    void shouldReturnActiveDisposableFromStartListening() {
+        instructConsumerMock(Flux.never(), Flux.never());
+
+        Disposable disposable = applicationReplyListener.startListening(ROUTE_KEY);
+
+        assertThat(disposable).isNotNull();
+        assertThat(disposable.isDisposed()).isFalse();
+    }
+
+    @Test
+    void shouldCancelActiveSubscriptionWhenClosed() {
+        TestPublisher<Delivery> source = TestPublisher.create();
+        instructConsumerMock(source.flux(), Flux.never());
+
+        applicationReplyListener.startListening(ROUTE_KEY);
+        applicationReplyListener.close();
+
+        source.assertCancelled();
+    }
+
+    @Test
+    void shouldNotThrowWhenClosedBeforeStartListening() {
+        assertThatCode(() -> applicationReplyListener.close()).doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldNotThrowWhenClosedTwice() {
+        instructConsumerMock(Flux.never(), Flux.never());
+
+        applicationReplyListener.startListening(ROUTE_KEY);
+        applicationReplyListener.close();
+
+        assertThatCode(() -> applicationReplyListener.close()).doesNotThrowAnyException();
     }
 
     private void instructConsumerMock(Flux<Delivery> initialSource, Flux<Delivery> newSource) {

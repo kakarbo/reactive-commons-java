@@ -32,7 +32,9 @@ import reactor.rabbitmq.ConsumeOptions;
 import reactor.rabbitmq.ExchangeSpecification;
 import reactor.rabbitmq.QueueSpecification;
 import reactor.rabbitmq.Receiver;
+import reactor.rabbitmq.Sender;
 import reactor.test.StepVerifier;
+import reactor.test.publisher.TestPublisher;
 
 import java.util.List;
 import java.util.Map;
@@ -252,6 +254,51 @@ class RabbitMQBrokerProviderTest {
         brokerProvider.listenQueues(handlerResolver);
 
         verify(receiver, times(0)).consumeManualAck(any(String.class), any());
+    }
+
+    @Test
+    void shouldDisposeAllRegisteredListenersOnDispose() {
+        when(handlerResolver.hasCommandHandlers()).thenReturn(true);
+        when(handlerResolver.hasQueryHandlers()).thenReturn(true);
+        when(listener.topologyCreator()).thenReturn(creator);
+        when(creator.declare(any(ExchangeSpecification.class))).thenReturn(Mono.empty());
+        when(creator.declareQueue(any(String.class), any())).thenReturn(Mono.just(mock(AMQP.Queue.DeclareOk.class)));
+        when(creator.bind(any(BindingSpecification.class))).thenReturn(Mono.empty());
+        when(listener.receiver()).thenReturn(receiver);
+        when(listener.maxConcurrency()).thenReturn(1);
+
+        TestPublisher<reactor.rabbitmq.AcknowledgableDelivery> commandsSource = TestPublisher.create();
+        TestPublisher<reactor.rabbitmq.AcknowledgableDelivery> queriesSource = TestPublisher.create();
+        when(receiver.consumeManualAck(any(String.class), any()))
+                .thenReturn(commandsSource.flux())
+                .thenReturn(queriesSource.flux());
+
+        RabbitMQBrokerProvider provider = (RabbitMQBrokerProvider) brokerProvider;
+        provider.listenCommands(handlerResolver);
+        provider.listenQueries(handlerResolver);
+
+        List<Runnable> disposed = provider.disposeAllListeners();
+
+        assertThat(disposed).hasSize(2);
+        commandsSource.assertCancelled();
+        queriesSource.assertCancelled();
+        assertThat(provider.disposeAllListeners()).isEmpty();
+    }
+
+    @Test
+    void shouldCloseSenderAndReceiverResourcesOnCloseResources() {
+        Sender senderResource = mock(Sender.class);
+        when(sender.getSender()).thenReturn(senderResource);
+        when(listener.receiver()).thenReturn(receiver);
+        when(listener.topologyCreator()).thenReturn(creator);
+
+        RabbitMQBrokerProvider provider = (RabbitMQBrokerProvider) brokerProvider;
+        provider.closeResources();
+
+        verify(sender).close();
+        verify(senderResource).close();
+        verify(receiver).close();
+        verify(creator).close();
     }
 
     @Test

@@ -15,7 +15,9 @@ import org.reactivecommons.async.rabbit.communications.UnroutableMessageProcesso
 import org.reactivecommons.async.rabbit.config.props.AsyncProps;
 import org.reactivecommons.async.rabbit.config.props.AsyncPropsDomain;
 import org.reactivecommons.async.rabbit.converters.json.RabbitJacksonMessageConverter;
+import org.reactivecommons.async.rabbit.lifecycle.DefaultRabbitConnectionRefresher;
 import org.reactivecommons.async.rabbit.lifecycle.EventLoopGroupLifecycleManager;
+import org.reactivecommons.async.rabbit.lifecycle.RabbitConnectionRefresher;
 import org.reactivecommons.async.starter.config.ConnectionManager;
 import org.reactivecommons.async.starter.config.ReactiveCommonsConfig;
 import org.reactivecommons.async.starter.config.ReactiveCommonsListenersConfig;
@@ -48,6 +50,9 @@ class RabbitMQConfigTest {
 
     @Autowired
     private ConnectionManager manager;
+
+    @Autowired
+    private RabbitConnectionRefresher rabbitConnectionRefresher;
 
     @Mock
     private OutboundMessageResult<OutboundMessage> resultMock;
@@ -159,6 +164,11 @@ class RabbitMQConfigTest {
         assertThat(lifecycleManager1).isNotNull();
         assertThat(lifecycleManager2).isNotNull();
         assertThat(lifecycleManager1).isNotSameAs(lifecycleManager2);
+    }
+
+    @Test
+    void shouldHaveRabbitConnectionRefresherBean() {
+        assertThat(rabbitConnectionRefresher).isInstanceOf(DefaultRabbitConnectionRefresher.class);
     }
 
 }

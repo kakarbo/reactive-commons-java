@@ -289,4 +289,11 @@ class TopologyCreatorTest {
 
         assertThat(result.getArguments()).containsEntry("x-queue-type", "classic");
     }
+
+    @Test
+    void shouldCloseUnderlyingSender() {
+        creator.close();
+
+        verify(sender).close();
+    }
 }

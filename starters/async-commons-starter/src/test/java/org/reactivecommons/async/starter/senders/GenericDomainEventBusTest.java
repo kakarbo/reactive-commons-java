@@ -15,7 +15,9 @@ import reactor.test.StepVerifier;
 
 import java.util.concurrent.ConcurrentHashMap;
 
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.reactivecommons.async.api.HandlerRegistry.DEFAULT_DOMAIN;
 
@@ -145,5 +147,30 @@ class GenericDomainEventBusTest {
         StepVerifier.create(flow)
                 .expectError(InvalidConfigurationException.class)
                 .verify();
+    }
+
+    @Test
+    void shouldRouteToReplacedBusForDomain() {
+        DomainEventBus replacement = mock(DomainEventBus.class);
+        when(replacement.emit(domainEvent)).thenReturn(Mono.empty());
+
+        genericDomainEventBus.replaceDomain(DOMAIN_2, replacement);
+        Mono<Void> flow = Mono.from(genericDomainEventBus.emit(DOMAIN_2, domainEvent));
+
+        StepVerifier.create(flow).verifyComplete();
+        verify(replacement).emit(domainEvent);
+        verifyNoInteractions(domainEventBus2);
+    }
+
+    @Test
+    void shouldRegisterBusForNewDomain() {
+        DomainEventBus newDomainBus = mock(DomainEventBus.class);
+        when(newDomainBus.emit(domainEvent)).thenReturn(Mono.empty());
+
+        genericDomainEventBus.replaceDomain("new-domain", newDomainBus);
+        Mono<Void> flow = Mono.from(genericDomainEventBus.emit("new-domain", domainEvent));
+
+        StepVerifier.create(flow).verifyComplete();
+        verify(newDomainBus).emit(domainEvent);
     }
 }

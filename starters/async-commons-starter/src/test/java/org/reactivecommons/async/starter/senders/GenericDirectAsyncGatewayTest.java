@@ -15,7 +15,9 @@ import reactor.test.StepVerifier;
 
 import java.util.concurrent.ConcurrentHashMap;
 
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.reactivecommons.async.api.HandlerRegistry.DEFAULT_DOMAIN;
 
@@ -157,5 +159,30 @@ class GenericDirectAsyncGatewayTest {
         Mono<Void> flow = genericDirectAsyncGateway.reply("response", from);
         StepVerifier.create(flow).verifyComplete();
         verify(directAsyncGateway1).reply("response", from);
+    }
+
+    @Test
+    void shouldRouteToReplacedGatewayForDomain() {
+        DirectAsyncGateway replacement = mock(DirectAsyncGateway.class);
+        when(replacement.sendCommand(command, "target")).thenReturn(Mono.empty());
+
+        genericDirectAsyncGateway.replaceDomain(DOMAIN_2, replacement);
+        Mono<Void> flow = genericDirectAsyncGateway.sendCommand(command, "target", DOMAIN_2);
+
+        StepVerifier.create(flow).verifyComplete();
+        verify(replacement).sendCommand(command, "target");
+        verifyNoInteractions(directAsyncGateway2);
+    }
+
+    @Test
+    void shouldRegisterGatewayForNewDomain() {
+        DirectAsyncGateway newDomainGateway = mock(DirectAsyncGateway.class);
+        when(newDomainGateway.sendCommand(command, "target")).thenReturn(Mono.empty());
+
+        genericDirectAsyncGateway.replaceDomain("new-domain", newDomainGateway);
+        Mono<Void> flow = genericDirectAsyncGateway.sendCommand(command, "target", "new-domain");
+
+        StepVerifier.create(flow).verifyComplete();
+        verify(newDomainGateway).sendCommand(command, "target");
     }
 }

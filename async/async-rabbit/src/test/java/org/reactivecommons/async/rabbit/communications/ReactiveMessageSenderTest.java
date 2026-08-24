@@ -22,6 +22,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
@@ -120,6 +121,18 @@ class ReactiveMessageSenderTest {
         final Mono<Void> voidMono = messageSender.sendWithConfirm(some, "exchange", "rkey", new HashMap<>(), true);
 
         StepVerifier.create(voidMono).verifyComplete();
+    }
+
+    @Test
+    void shouldCloseExecutorPoolsWithoutThrowing() {
+        assertDoesNotThrow(() -> messageSender.close());
+    }
+
+    @Test
+    void shouldBeSafeToCloseMultipleTimes() {
+        messageSender.close();
+
+        assertDoesNotThrow(() -> messageSender.close());
     }
 
     private record SomeClass(String id, String name, Date date) {
