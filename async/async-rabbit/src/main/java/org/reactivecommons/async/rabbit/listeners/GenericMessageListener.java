@@ -84,7 +84,7 @@ public abstract class GenericMessageListener {
         return Mono.empty();
     }
 
-    public void startListener() {
+    public Disposable startListener() {
         log.log(Level.INFO, "Using max concurrency {0}, in queue: {1}",
                 new Object[]{messageListener.maxConcurrency(), queueName}
         );
@@ -121,6 +121,20 @@ public abstract class GenericMessageListener {
         }
 
         onTerminate();
+        return activeSubscription.get();
+    }
+
+    /**
+     * Disposes the active subscription (if any) and the schedulers created by this listener. Safe to call
+     * even if the subscription was already disposed via the {@link Disposable} returned by {@link #startListener()}.
+     */
+    public void close() {
+        Disposable subscription = activeSubscription.get();
+        if (subscription != null) {
+            subscription.dispose();
+        }
+        scheduler.dispose();
+        errorReporterScheduler.dispose();
     }
 
     private String getRootCauseMessage(Throwable err) {

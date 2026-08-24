@@ -67,6 +67,60 @@ public final class RabbitMQSetupUtils {
         return new MultiThreadIoEventLoopGroup(ioHandlerFactory);
     }
 
+    /**
+     * Snapshot of what was removed from the static caches by {@link #evictConnectionCache(AsyncProps)},
+     * kept so a failed rebuild attempt can be rolled back via {@link #restoreConnectionCache(AsyncProps, EvictedConnection)}.
+     */
+    public record EvictedConnection(ConnectionFactory factory, Mono<Connection> connectionMono) {
+        private static final EvictedConnection EMPTY = new EvictedConnection(null, null);
+
+        public boolean isEmpty() {
+            return factory == null || connectionMono == null;
+        }
+    }
+
+    /**
+     * Evicts the {@code AsyncProps}' entries from the static connection caches so that the next call to
+     * {@link #connectionFactoryProvider(AsyncProps, ConnectionFactoryCustomizer)} builds a brand-new
+     * {@code ConnectionFactory}/{@code Connection} instead of reusing the cached one. Does NOT close the
+     * evicted connection nor disturb any {@code Sender}/{@code Receiver} already built from it, since those
+     * hold their own direct reference to the evicted {@code Mono<Connection>}, not a live cache lookup.
+     */
+    public static EvictedConnection evictConnectionCache(AsyncProps props) {
+        ConnectionFactory oldFactory = FACTORY_CACHE.remove(props);
+        if (oldFactory == null) {
+            return EvictedConnection.EMPTY;
+        }
+        Mono<Connection> oldConnectionMono = CONNECTION_CACHE.remove(oldFactory);
+        return oldConnectionMono == null ? EvictedConnection.EMPTY : new EvictedConnection(oldFactory, oldConnectionMono);
+    }
+
+    /**
+     * Re-publishes a previously evicted cache entry. Used to roll back {@link #evictConnectionCache(AsyncProps)}
+     * when a rebuild attempt fails verification, so future lookups for this {@code AsyncProps} keep resolving
+     * to the still-good connection.
+     */
+    public static void restoreConnectionCache(AsyncProps props, EvictedConnection evicted) {
+        if (evicted == null || evicted.isEmpty()) {
+            return;
+        }
+        FACTORY_CACHE.put(props, evicted.factory());
+        CONNECTION_CACHE.put(evicted.factory(), evicted.connectionMono());
+    }
+
+    /**
+     * Returns the currently cached connection {@code Mono} for the given {@code AsyncProps}, if any, without
+     * building a new one. Used to verify that a freshly (re)built connection is healthy.
+     */
+    public static Mono<Connection> getCachedConnection(AsyncProps props) {
+        ConnectionFactory factory = FACTORY_CACHE.get(props);
+        if (factory == null) {
+            return Mono.empty();
+        }
+        Mono<Connection> connectionMono = CONNECTION_CACHE.get(factory);
+        return connectionMono == null ? Mono.empty() : connectionMono;
+    }
+
     public static ConnectionFactoryProvider connectionFactoryProvider(AsyncProps asyncProps,
                                                                       ConnectionFactoryCustomizer cfCustomizer) {
         final ConnectionFactory factory = FACTORY_CACHE.computeIfAbsent(asyncProps, props -> {

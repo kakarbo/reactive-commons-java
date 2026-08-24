@@ -18,6 +18,14 @@ public class GenericDomainEventBus implements DomainEventBus {
     private static final String DOMAIN_NOT_FOUND = "Domain not found: ";
     private final ConcurrentMap<String, DomainEventBus> domainEventBuses;
 
+    /**
+     * Replaces the {@link DomainEventBus} used for a domain, so future {@code emit(...)} calls for that
+     * domain route to the new instance. Used by {@code RabbitConnectionRefresher} after rebuilding a
+     * domain's connection at runtime.
+     */
+    public void replaceDomain(String domain, DomainEventBus bus) {
+        domainEventBuses.put(domain, bus);
+    }
 
     @Override
     public <T> Publisher<Void> emit(DomainEvent<T> event) {

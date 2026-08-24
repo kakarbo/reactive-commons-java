@@ -27,6 +27,14 @@ public class TopologyCreator {
         this.queueType = queueType;
     }
 
+    /**
+     * Closes the underlying {@code reactor.rabbitmq.Sender} used for topology declarations, releasing its
+     * private schedulers/thread pool. Does not close the shared AMQP {@code Connection}.
+     */
+    public void close() {
+        sender.close();
+    }
+
     public Mono<AMQP.Exchange.DeclareOk> declare(ExchangeSpecification exchange) {
         return sender.declare(exchange)
                 .onErrorMap(TopologyDefException::new);

@@ -84,6 +84,15 @@ public class ReactiveMessageSender {
         sender.send(messageSourceNoConfirm).subscribe();
     }
 
+    /**
+     * Shuts down the executor pools used to dispatch outbound messages. Does not close the underlying
+     * {@code reactor.rabbitmq.Sender}/{@code Connection} — callers are responsible for that separately.
+     */
+    public void close() {
+        executorService.shutdown();
+        executorService2.shutdown();
+    }
+
     public <T> Mono<Void> sendWithConfirm(T message, String exchange, String routingKey,
                                           Map<String, Object> headers, boolean persistent) {
         return Mono.create(monoSink -> {

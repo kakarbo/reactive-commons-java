@@ -16,6 +16,15 @@ import static org.reactivecommons.async.api.HandlerRegistry.DEFAULT_DOMAIN;
 public class GenericDirectAsyncGateway implements DirectAsyncGateway {
     private final ConcurrentMap<String, DirectAsyncGateway> directAsyncGateways;
 
+    /**
+     * Replaces the {@link DirectAsyncGateway} used for a domain, so future calls for that domain route to
+     * the new instance. Used by {@code RabbitConnectionRefresher} after rebuilding a domain's connection at
+     * runtime.
+     */
+    public void replaceDomain(String domain, DirectAsyncGateway gateway) {
+        directAsyncGateways.put(domain, gateway);
+    }
+
     @Override
     public <T> Mono<Void> sendCommand(Command<T> command, String targetName) {
         return sendCommand(command, targetName, DEFAULT_DOMAIN);

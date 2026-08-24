@@ -8,11 +8,13 @@ import org.reactivecommons.async.rabbit.InstanceIdentifier;
 import org.reactivecommons.async.rabbit.RabbitMessage;
 import org.reactivecommons.async.rabbit.communications.ReactiveMessageListener;
 import org.reactivecommons.async.rabbit.communications.TopologyCreator;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.rabbitmq.ConsumeOptions;
 import reactor.rabbitmq.Receiver;
 
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 
 import static org.reactivecommons.async.commons.Headers.COMPLETION_ONLY_SIGNAL;
@@ -33,6 +35,7 @@ public class ApplicationReplyListener {
 
     private final boolean createTopology;
     private volatile Flux<Delivery> deliveryFlux;
+    private final AtomicReference<Disposable> activeSubscription = new AtomicReference<>();
 
     public ApplicationReplyListener(ReactiveReplyRouter router, ReactiveMessageListener listener, String queueName,
                                     String exchangeName, boolean createTopology) {
@@ -44,7 +47,7 @@ public class ApplicationReplyListener {
         this.createTopology = createTopology;
     }
 
-    public void startListening(String routeKey) {
+    public Disposable startListening(String routeKey) {
         Mono<Void> flow = Mono.empty();
         if (createTopology) {
             flow = creator.declare(exchange(exchangeName).type("topic").durable(true)).then();
@@ -69,11 +72,27 @@ public class ApplicationReplyListener {
                 }));
 
         onTerminate();
+        return activeSubscription.get();
     }
 
     private void onTerminate() {
-        deliveryFlux.doOnTerminate(this::onTerminate)
-                .subscribe(new LoggerSubscriber<>(getClass().getName()));
+        final Disposable subscription = deliveryFlux.doOnTerminate(this::onTerminate)
+                .subscribeWith(new LoggerSubscriber<>(getClass().getName()));
+        final Disposable previous = activeSubscription.getAndSet(subscription);
+        if (previous != null && previous != subscription) {
+            previous.dispose();
+        }
+    }
+
+    /**
+     * Disposes the active subscription, if any. Safe to call even if the subscription was already disposed
+     * via the {@link Disposable} returned by {@link #startListening(String)}.
+     */
+    public void close() {
+        Disposable subscription = activeSubscription.get();
+        if (subscription != null) {
+            subscription.dispose();
+        }
     }
 
 }
